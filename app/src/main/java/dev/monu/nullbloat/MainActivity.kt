@@ -29,23 +29,16 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        viewModel.checkShizukuStatus()
-        if (viewModel.uiState.value.apps.isEmpty()) {
-            viewModel.refreshData()
-        }
+        viewModel.onShizukuBinderReceived()
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        viewModel.checkShizukuStatus()
-        viewModel.refreshData()
+        viewModel.onShizukuBinderDead()
     }
 
     private val permissionResultListener =
         Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-            viewModel.checkShizukuStatus()
-            if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                viewModel.refreshData()
-            }
+            viewModel.onShizukuPermissionResult(grantResult == PackageManager.PERMISSION_GRANTED)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,6 +77,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.onAppResumed()
     }
 
     override fun onDestroy() {

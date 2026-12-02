@@ -70,12 +70,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkShizukuStatus() {
         val running = ShizukuManager.isInstalledAndRunning
-        val granted = ShizukuManager.hasPermission
+        val granted = if (running) ShizukuManager.hasPermission else false
         _uiState.update {
             it.copy(
                 shizukuConnected = running,
                 shizukuPermissionGranted = granted
             )
+        }
+    }
+
+    fun onShizukuBinderReceived() {
+        checkShizukuStatus()
+        refreshData()
+    }
+
+    fun onShizukuBinderDead() {
+        checkShizukuStatus()
+        refreshData()
+    }
+
+    fun onShizukuPermissionResult(granted: Boolean) {
+        val running = ShizukuManager.isInstalledAndRunning
+        val effectiveGranted = running && (granted || ShizukuManager.hasPermission)
+        _uiState.update {
+            it.copy(
+                shizukuConnected = running,
+                shizukuPermissionGranted = effectiveGranted
+            )
+        }
+        if (effectiveGranted) {
+            refreshData()
+        }
+    }
+
+    fun onAppResumed() {
+        val prevState = _uiState.value
+        val running = ShizukuManager.isInstalledAndRunning
+        val granted = if (running) ShizukuManager.hasPermission else false
+        val statusChanged = prevState.shizukuConnected != running ||
+            prevState.shizukuPermissionGranted != granted
+        val missingTelemetry = running && granted && prevState.apps.none { it.isRunning }
+
+        if (statusChanged) {
+            _uiState.update {
+                it.copy(
+                    shizukuConnected = running,
+                    shizukuPermissionGranted = granted
+                )
+            }
+        }
+
+        if (statusChanged || (missingTelemetry && !prevState.isRefreshing)) {
+            refreshData()
         }
     }
 

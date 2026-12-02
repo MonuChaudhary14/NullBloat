@@ -20,10 +20,15 @@ object ShizukuManager {
 
     val hasPermission: Boolean
         get() = try {
-            if (isInstalledAndRunning) {
-                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-            } else {
+            if (!isInstalledAndRunning) {
                 false
+            } else {
+                val binder = Shizuku.getBinder()
+                if (binder != null && binder.pingBinder() && !Shizuku.isPreV11()) {
+                    IShizukuService.Stub.asInterface(binder)?.checkSelfPermission() == true
+                } else {
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                }
             }
         } catch (e: Throwable) {
             false
