@@ -3,8 +3,10 @@ package dev.monu.nullbloat.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,7 +17,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,10 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.monu.nullbloat.model.AppInfo
@@ -64,8 +70,11 @@ import dev.monu.nullbloat.model.SafetyLevel
 import dev.monu.nullbloat.ui.components.*
 import dev.monu.nullbloat.ui.theme.LocalAppColors
 import dev.monu.nullbloat.viewmodel.MainViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     viewModel: MainViewModel,
@@ -76,10 +85,76 @@ fun MainScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val monitorListState = rememberLazyListState()
-    val debloatListState = rememberLazyListState()
+    val monitorAllListState = rememberLazyListState()
+    val monitorActiveListState = rememberLazyListState()
+    val monitorBgListState = rememberLazyListState()
+    val debloatAllListState = rememberLazyListState()
+    val debloatSafeListState = rememberLazyListState()
+    val debloatCautionListState = rememberLazyListState()
+    val debloatUserListState = rememberLazyListState()
     val restorableListState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
+
+    val coroutineScope = rememberCoroutineScope()
+    var ramMaxHeightPx by remember { mutableIntStateOf(0) }
+    var ramOffsetPx by remember { mutableFloatStateOf(0f) }
+    var snapJob by remember { mutableStateOf<Job?>(null) }
+
+    val ramCollapseConnection = remember(coroutineScope) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && ramMaxHeightPx > 0) {
+                    snapJob?.cancel()
+                    val minOffset = -ramMaxHeightPx.toFloat()
+                    val prev = ramOffsetPx
+                    val next = (prev + available.y).coerceIn(minOffset, 0f)
+                    val consumed = next - prev
+                    if (consumed != 0f) {
+                        ramOffsetPx = next
+                        return Offset(0f, consumed)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (available.y > 0f && ramMaxHeightPx > 0) {
+                    snapJob?.cancel()
+                    val prev = ramOffsetPx
+                    val next = (prev + available.y).coerceIn(-ramMaxHeightPx.toFloat(), 0f)
+                    val consumedDelta = next - prev
+                    if (consumedDelta != 0f) {
+                        ramOffsetPx = next
+                        return Offset(0f, consumedDelta)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (ramMaxHeightPx > 0) {
+                    val minOffset = -ramMaxHeightPx.toFloat()
+                    if (ramOffsetPx in (minOffset + 1f)..(-1f)) {
+                        val target = if (ramOffsetPx < minOffset * 0.45f) minOffset else 0f
+                        snapJob?.cancel()
+                        snapJob = coroutineScope.launch {
+                            AnimationState(ramOffsetPx).animateTo(
+                                targetValue = target,
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                            ) {
+                                ramOffsetPx = value
+                            }
+                        }
+                    }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
 
     val onFreezeApp = remember(viewModel, focusManager) {
         { app: AppInfo ->
@@ -137,25 +212,6 @@ fun MainScreen(
     }
 
     val queryLower = remember(uiState.searchQuery) { uiState.searchQuery.trim().lowercase() }
-
-    val monitorApps = remember(runningApps, uiState.selectedMonitorFilter, queryLower) {
-        val base = when (uiState.selectedMonitorFilter) {
-            1 -> runningApps.filter { it.isForeground || it.hasActiveActivities }
-            2 -> runningApps.filter { !it.isForeground && !it.hasActiveActivities }
-            else -> runningApps
-        }
-        filterByQuery(base, queryLower)
-    }
-
-    val debloatApps = remember(uiState.apps, uiState.selectedSafetyFilter, queryLower) {
-        val installed = uiState.apps.filter { !it.isUninstalledForUser }
-        val filtered = if (uiState.selectedSafetyFilter != null) {
-            installed.filter { it.safetyLevel == uiState.selectedSafetyFilter }
-        } else {
-            installed
-        }
-        filterByQuery(filtered, queryLower)
-    }
 
     val restorableApps = remember(uiState.apps, queryLower) {
         val base = uiState.apps.filter { it.isUninstalledForUser || !it.isEnabled }
@@ -286,74 +342,135 @@ fun MainScreen(
                     label = "tabTransition"
                 ) { targetTab ->
                     if (targetTab == 0) {
-                        val isGhostLoading = uiState.isLoading && monitorApps.isEmpty()
+                        val isGhostLoading = uiState.isLoading && runningApps.isEmpty()
                         val ghostAlphaState = if (isGhostLoading) rememberGhostPulseAlphaState() else null
-                        LazyColumn(
-                            state = monitorListState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 16.dp)
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(ramCollapseConnection)
                         ) {
-                            item(key = "system_health") {
-                                if (ghostAlphaState != null) {
-                                    GhostSystemHealthCard(pulseAlphaState = ghostAlphaState)
-                                } else {
-                                    SystemHealthCard(health = uiState.systemHealth)
-                                }
-                            }
-
-                            stickyHeader(key = "monitor_controls") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(colors.bg)
-                                        .padding(top = 2.dp, bottom = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    SearchBar(
-                                        query = uiState.searchQuery,
-                                        onQueryChange = { viewModel.setSearchQuery(it) },
-                                        onSearchDismiss = { focusManager.clearFocus() }
-                                    )
-                                    MonitorChipsRow(
-                                        selectedFilter = uiState.selectedMonitorFilter,
-                                        totalCount = runningApps.size,
-                                        activeCount = runningActiveCount,
-                                        backgroundCount = runningBgCount,
-                                        onFilterSelected = {
-                                            focusManager.clearFocus()
-                                            viewModel.setMonitorFilter(it)
+                            // Collapsible RAM Telemetry Widget (persists collapse across filter switches)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                                    .layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        val fullH = placeable.height
+                                        if (ramMaxHeightPx != fullH) {
+                                            ramMaxHeightPx = fullH
+                                            ramOffsetPx = ramOffsetPx.coerceIn(-fullH.toFloat(), 0f)
                                         }
-                                    )
+                                        val offsetInt = ramOffsetPx.roundToInt()
+                                        val visibleH = (fullH + offsetInt).coerceIn(0, fullH)
+                                        layout(placeable.width, visibleH) {
+                                            placeable.placeRelative(0, offsetInt)
+                                        }
+                                    }
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (ghostAlphaState != null) {
+                                        GhostSystemHealthCard(pulseAlphaState = ghostAlphaState)
+                                    } else {
+                                        SystemHealthCard(health = uiState.systemHealth)
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
                                 }
                             }
 
-                            if (ghostAlphaState != null) {
-                                ghostAppItems(
-                                    showRamBadge = true,
-                                    pulseAlphaState = ghostAlphaState
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SearchBar(
+                                    query = uiState.searchQuery,
+                                    onQueryChange = { viewModel.setSearchQuery(it) },
+                                    onSearchDismiss = { focusManager.clearFocus() }
                                 )
-                            } else if (monitorApps.isEmpty()) {
-                                item(key = "monitor_empty") {
-                                    EmptyStateCard(
-                                        isOfflineMonitor = !uiState.shizukuConnected,
-                                        onTapBackground = { focusManager.clearFocus() }
-                                    )
+                                MonitorChipsRow(
+                                    selectedFilter = uiState.selectedMonitorFilter,
+                                    totalCount = runningApps.size,
+                                    activeCount = runningActiveCount,
+                                    backgroundCount = runningBgCount,
+                                    onFilterSelected = {
+                                        focusManager.clearFocus()
+                                        viewModel.setMonitorFilter(it)
+                                    }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            AnimatedContent(
+                                targetState = uiState.selectedMonitorFilter,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                transitionSpec = {
+                                    val forward = targetState > initialState
+                                    val enter = slideInHorizontally(
+                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                    ) { width ->
+                                        if (forward) (width * 0.08f).toInt() else -(width * 0.08f).toInt()
+                                    } + fadeIn(animationSpec = tween(durationMillis = 180))
+
+                                    val exit = slideOutHorizontally(
+                                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                    ) { width ->
+                                        if (forward) -(width * 0.06f).toInt() else (width * 0.06f).toInt()
+                                    } + fadeOut(animationSpec = tween(durationMillis = 130))
+
+                                    enter togetherWith exit
+                                },
+                                label = "monitorFilterTransition"
+                            ) { filter ->
+                                val listForFilter = remember(runningApps, filter, queryLower) {
+                                    val base = when (filter) {
+                                        1 -> runningApps.filter { it.isForeground || it.hasActiveActivities }
+                                        2 -> runningApps.filter { !it.isForeground && !it.hasActiveActivities }
+                                        else -> runningApps
+                                    }
+                                    filterByQuery(base, queryLower)
                                 }
-                            } else {
-                                appItems(
-                                    apps = monitorApps,
-                                    onFreeze = onFreezeApp,
-                                    onUnfreeze = onUnfreezeApp,
-                                    onUninstall = onUninstallApp,
-                                    onRestore = onRestoreApp
-                                )
+                                val listStateForFilter = when (filter) {
+                                    1 -> monitorActiveListState
+                                    2 -> monitorBgListState
+                                    else -> monitorAllListState
+                                }
+
+                                LazyColumn(
+                                    state = listStateForFilter,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    if (ghostAlphaState != null) {
+                                        ghostAppItems(
+                                            showRamBadge = true,
+                                            pulseAlphaState = ghostAlphaState
+                                        )
+                                    } else if (listForFilter.isEmpty()) {
+                                        item(key = "monitor_empty") {
+                                            EmptyStateCard(
+                                                isOfflineMonitor = !uiState.shizukuConnected,
+                                                onTapBackground = { focusManager.clearFocus() }
+                                            )
+                                        }
+                                    } else {
+                                        appItems(
+                                            apps = listForFilter,
+                                            onFreeze = onFreezeApp,
+                                            onUnfreeze = onUnfreezeApp,
+                                            onUninstall = onUninstallApp,
+                                            onRestore = onRestoreApp
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
-                        val tabApps = if (targetTab == 1) debloatApps else restorableApps
-                        val tabListState = if (targetTab == 1) debloatListState else restorableListState
-                        val isGhostLoading = uiState.isLoading && tabApps.isEmpty()
+                        val isGhostLoading = uiState.isLoading && uiState.apps.isEmpty()
                         val ghostAlphaState = if (isGhostLoading) rememberGhostPulseAlphaState() else null
 
                         Column(
@@ -380,32 +497,67 @@ fun MainScreen(
                                 )
                             }
 
-                            LazyColumn(
-                                state = tabListState,
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(bottom = 16.dp)
-                            ) {
-                                if (ghostAlphaState != null) {
-                                    ghostAppItems(
-                                        showRamBadge = false,
-                                        pulseAlphaState = ghostAlphaState
-                                    )
-                                } else if (tabApps.isEmpty()) {
-                                    item(key = "tab_empty") {
-                                        EmptyStateCard(
-                                            isOfflineMonitor = false,
-                                            onTapBackground = { focusManager.clearFocus() }
-                                        )
+                            AnimatedContent(
+                                targetState = if (targetTab == 1) uiState.selectedSafetyFilter else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                transitionSpec = {
+                                    fadeIn(tween(170)) togetherWith fadeOut(tween(120))
+                                },
+                                label = "debloatFilterTransition"
+                            ) { safetyFilter ->
+                                val filteredTabApps = if (targetTab == 1) {
+                                    remember(uiState.apps, safetyFilter, queryLower) {
+                                        val installed = uiState.apps.filter { !it.isUninstalledForUser }
+                                        val bySafety = if (safetyFilter != null) {
+                                            installed.filter { it.safetyLevel == safetyFilter }
+                                        } else {
+                                            installed
+                                        }
+                                        filterByQuery(bySafety, queryLower)
                                     }
                                 } else {
-                                    appItems(
-                                        apps = tabApps,
-                                        onFreeze = onFreezeApp,
-                                        onUnfreeze = onUnfreezeApp,
-                                        onUninstall = onUninstallApp,
-                                        onRestore = onRestoreApp
-                                    )
+                                    restorableApps
+                                }
+                                val tabListState = if (targetTab == 1) {
+                                    when (safetyFilter) {
+                                        SafetyLevel.SAFE_DEBLOAT -> debloatSafeListState
+                                        SafetyLevel.CAUTION -> debloatCautionListState
+                                        SafetyLevel.USER_APP -> debloatUserListState
+                                        else -> debloatAllListState
+                                    }
+                                } else {
+                                    restorableListState
+                                }
+
+                                LazyColumn(
+                                    state = tabListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    if (ghostAlphaState != null) {
+                                        ghostAppItems(
+                                            showRamBadge = false,
+                                            pulseAlphaState = ghostAlphaState
+                                        )
+                                    } else if (filteredTabApps.isEmpty()) {
+                                        item(key = "tab_empty") {
+                                            EmptyStateCard(
+                                                isOfflineMonitor = false,
+                                                onTapBackground = { focusManager.clearFocus() }
+                                            )
+                                        }
+                                    } else {
+                                        appItems(
+                                            apps = filteredTabApps,
+                                            onFreeze = onFreezeApp,
+                                            onUnfreeze = onUnfreezeApp,
+                                            onUninstall = onUninstallApp,
+                                            onRestore = onRestoreApp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -445,7 +597,6 @@ private fun filterByQuery(apps: List<AppInfo>, queryLower: String): List<AppInfo
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 private fun LazyListScope.appItems(
     apps: List<AppInfo>,
     onFreeze: (AppInfo) -> Unit,
@@ -463,10 +614,7 @@ private fun LazyListScope.appItems(
             onFreeze = onFreeze,
             onUnfreeze = onUnfreeze,
             onUninstall = onUninstall,
-            onRestore = onRestore,
-            modifier = Modifier.animateItemPlacement(
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-            )
+            onRestore = onRestore
         )
     }
 }
