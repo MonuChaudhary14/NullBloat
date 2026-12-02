@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.antigravity.appsentinel"
+    namespace = "dev.monu.nullbloat"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.antigravity.appsentinel"
+        applicationId = "dev.monu.nullbloat"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

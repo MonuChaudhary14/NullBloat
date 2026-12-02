@@ -1,6 +1,6 @@
-package com.antigravity.appsentinel.data
+package dev.monu.nullbloat.data
 
-import com.antigravity.appsentinel.model.SafetyLevel
+import dev.monu.nullbloat.model.SafetyLevel
 
 object CuratedKnowledgeBase {
 

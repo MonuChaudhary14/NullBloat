@@ -1,4 +1,4 @@
-package com.antigravity.appsentinel.data
+package dev.monu.nullbloat.data
 
 import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor

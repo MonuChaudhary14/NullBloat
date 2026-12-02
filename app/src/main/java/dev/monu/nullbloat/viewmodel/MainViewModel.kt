@@ -1,13 +1,13 @@
-package com.antigravity.appsentinel.viewmodel
+package dev.monu.nullbloat.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.antigravity.appsentinel.data.ShizukuManager
-import com.antigravity.appsentinel.data.SystemMonitorRepository
-import com.antigravity.appsentinel.model.AppInfo
-import com.antigravity.appsentinel.model.SafetyLevel
-import com.antigravity.appsentinel.model.SystemHealth
+import dev.monu.nullbloat.data.ShizukuManager
+import dev.monu.nullbloat.data.SystemMonitorRepository
+import dev.monu.nullbloat.model.AppInfo
+import dev.monu.nullbloat.model.SafetyLevel
+import dev.monu.nullbloat.model.SystemHealth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

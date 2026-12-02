@@ -1,0 +1,843 @@
+package dev.monu.nullbloat.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.monu.nullbloat.model.SafetyLevel
+import dev.monu.nullbloat.ui.components.*
+import dev.monu.nullbloat.ui.theme.LocalAppColors
+import dev.monu.nullbloat.viewmodel.MainViewModel
+
+@Composable
+fun MainScreen(
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val colors = LocalAppColors.current
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearUserMessage()
+        }
+    }
+
+    val runningApps = remember(uiState.apps) {
+        uiState.apps.filter { it.isRunning && !it.isUninstalledForUser }
+    }
+    val runningActiveCount = remember(runningApps) {
+        runningApps.count { it.isForeground || it.hasActiveActivities }
+    }
+    val runningBgCount = remember(runningApps) {
+        runningApps.count { !it.isForeground && !it.hasActiveActivities }
+    }
+
+    val displayedApps = remember(uiState, runningApps) {
+        var list = uiState.apps
+
+        list = when (uiState.selectedTab) {
+            0 -> when (uiState.selectedMonitorFilter) {
+                1 -> runningApps.filter { it.isForeground || it.hasActiveActivities }
+                2 -> runningApps.filter { !it.isForeground && !it.hasActiveActivities }
+                else -> runningApps
+            }
+            1 -> list.filter { !it.isUninstalledForUser }
+            2 -> list.filter { it.isUninstalledForUser || !it.isEnabled }
+            else -> list
+        }
+
+        if (uiState.selectedSafetyFilter != null && uiState.selectedTab == 1) {
+            list = list.filter { it.safetyLevel == uiState.selectedSafetyFilter }
+        }
+
+        if (uiState.searchQuery.isNotBlank()) {
+            val q = uiState.searchQuery.trim().lowercase()
+            list = list.filter {
+                it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            }
+        }
+
+        list
+    }
+
+    val safeCount = remember(uiState.apps) {
+        uiState.apps.count { it.safetyLevel == SafetyLevel.SAFE_DEBLOAT && !it.isUninstalledForUser }
+    }
+    val cautionCount = remember(uiState.apps) {
+        uiState.apps.count { it.safetyLevel == SafetyLevel.CAUTION && !it.isUninstalledForUser }
+    }
+    val userCount = remember(uiState.apps) {
+        uiState.apps.count { it.safetyLevel == SafetyLevel.USER_APP && !it.isUninstalledForUser }
+    }
+    val totalInstalledCount = remember(uiState.apps) {
+        uiState.apps.count { !it.isUninstalledForUser }
+    }
+
+    Scaffold(
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                NothingSnackbar(message = data.visuals.message)
+            }
+        },
+        containerColor = colors.bg,
+        topBar = {
+            TopBar(
+                title = when (uiState.selectedTab) {
+                    0 -> "Monitor"
+                    1 -> "Debloat"
+                    2 -> "Restorable"
+                    else -> "NullBloat"
+                },
+                statusEyebrow = when {
+                    !uiState.shizukuConnected -> "SHIZUKU // OFFLINE"
+                    !uiState.shizukuPermissionGranted -> "SHIZUKU // AUTH REQUIRED"
+                    else -> "SHIZUKU // ONLINE"
+                },
+                statusDotColor = when {
+                    !uiState.shizukuConnected -> colors.signalRed
+                    !uiState.shizukuPermissionGranted -> colors.cautionText
+                    else -> colors.safeText
+                },
+                subtitle = when (uiState.selectedTab) {
+                    0 -> if (!uiState.shizukuConnected) {
+                        "Telemetry paused • Start Shizuku"
+                    } else if (!uiState.shizukuPermissionGranted) {
+                        "Permission required for process scan"
+                    } else {
+                        "${runningApps.size} RUNNING · $runningActiveCount ACTIVE · $runningBgCount BG"
+                    }
+                    1 -> "$totalInstalledCount PACKAGES INSTALLED"
+                    2 -> "${displayedApps.size} DISABLED & REMOVED"
+                    else -> ""
+                },
+                isDarkTheme = uiState.isDarkTheme,
+                isRefreshing = uiState.isRefreshing,
+                onToggleTheme = {
+                    focusManager.clearFocus()
+                    viewModel.toggleTheme()
+                },
+                onRefresh = {
+                    focusManager.clearFocus()
+                    viewModel.refreshData()
+                }
+            )
+        },
+        bottomBar = {
+            BottomNavBar(
+                selectedTab = uiState.selectedTab,
+                onTabSelected = {
+                    focusManager.clearFocus()
+                    viewModel.setSelectedTab(it)
+                }
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!uiState.shizukuConnected) {
+                ShizukuStatusBanner(
+                    tag = "DAEMON // OFFLINE",
+                    title = "Shizuku is not running",
+                    description = "Process telemetry and user-level debloating require an active Shizuku binder.",
+                    actionLabel = "Open Shizuku",
+                    isWarning = true,
+                    onAction = { viewModel.openShizukuApp(context) }
+                )
+            } else if (!uiState.shizukuPermissionGranted) {
+                ShizukuStatusBanner(
+                    tag = "ACCESS // LOCKED",
+                    title = "Permission Required",
+                    description = "Grant Shizuku authorization to inspect active processes and manage packages.",
+                    actionLabel = "Grant",
+                    isWarning = false,
+                    onAction = { viewModel.requestShizukuPermission() }
+                )
+            }
+
+            if (uiState.selectedTab == 0) {
+                SystemHealthCard(health = uiState.systemHealth)
+            }
+
+            SearchBar(
+                query = uiState.searchQuery,
+                onQueryChange = { viewModel.setSearchQuery(it) },
+                onSearchDismiss = { focusManager.clearFocus() }
+            )
+
+            if (uiState.selectedTab == 0) {
+                MonitorChipsRow(
+                    selectedFilter = uiState.selectedMonitorFilter,
+                    totalCount = runningApps.size,
+                    activeCount = runningActiveCount,
+                    backgroundCount = runningBgCount,
+                    onFilterSelected = {
+                        focusManager.clearFocus()
+                        viewModel.setMonitorFilter(it)
+                    }
+                )
+            }
+
+            if (uiState.selectedTab == 1) {
+                FilterChipsRow(
+                    selectedFilter = uiState.selectedSafetyFilter,
+                    totalCount = totalInstalledCount,
+                    safeCount = safeCount,
+                    cautionCount = cautionCount,
+                    userCount = userCount,
+                    onFilterSelected = {
+                        focusManager.clearFocus()
+                        viewModel.setSelectedFilter(it)
+                    }
+                )
+            }
+
+            if (uiState.isLoading && displayedApps.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = colors.signalRed,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            } else if (displayedApps.isEmpty()) {
+                EmptyStateCard(
+                    isOfflineMonitor = uiState.selectedTab == 0 && !uiState.shizukuConnected,
+                    onTapBackground = { focusManager.clearFocus() }
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(displayedApps, key = { it.packageName }) { app ->
+                        AppItemCard(
+                            app = app,
+                            onFreeze = {
+                                focusManager.clearFocus()
+                                viewModel.freezeApp(app)
+                            },
+                            onUnfreeze = {
+                                focusManager.clearFocus()
+                                viewModel.unfreezeApp(app)
+                            },
+                            onUninstall = {
+                                focusManager.clearFocus()
+                                viewModel.uninstallApp(app)
+                            },
+                            onRestore = {
+                                focusManager.clearFocus()
+                                viewModel.restoreApp(app)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(
+    title: String,
+    statusEyebrow: String,
+    statusDotColor: Color,
+    subtitle: String,
+    isDarkTheme: Boolean,
+    isRefreshing: Boolean,
+    onToggleTheme: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val colors = LocalAppColors.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusDot(color = statusDotColor, size = 6.dp)
+                    Text(
+                        text = statusEyebrow,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Text(
+                    text = title,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    letterSpacing = (-0.6).sp
+                )
+
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TopBarIconButton(
+                    contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
+                    onClick = onToggleTheme
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                TopBarIconButton(
+                    contentDescription = "Refresh telemetry",
+                    onClick = onRefresh
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.signalRed
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalAppColors.current
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, CircleShape)
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun BottomNavBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit
+) {
+    val colors = LocalAppColors.current
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        NavigationBar(
+            containerColor = colors.surface,
+            tonalElevation = 0.dp
+        ) {
+            val navItems = listOf(
+                Triple(0, "Monitor", Icons.Outlined.Speed),
+                Triple(1, "Debloat", Icons.Outlined.Tune),
+                Triple(2, "Restorable", Icons.Outlined.Restore)
+            )
+            navItems.forEach { (index, label, icon) ->
+                val isSelected = selectedTab == index
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onTabSelected(index) },
+                    icon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null
+                        )
+                    },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isSelected) {
+                                StatusDot(color = colors.signalRed, size = 4.dp)
+                            }
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = colors.onAccentPrimary,
+                        selectedTextColor = colors.textPrimary,
+                        unselectedIconColor = colors.textMuted,
+                        unselectedTextColor = colors.textMuted,
+                        indicatorColor = colors.accentPrimary
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearchDismiss: () -> Unit
+) {
+    val colors = LocalAppColors.current
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Search,
+            contentDescription = null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Search packages & processes...",
+                    color = colors.textMuted,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = colors.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontFamily = FontFamily.Monospace
+                ),
+                cursorBrush = SolidColor(colors.signalRed),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { onSearchDismiss() },
+                    onDone = { onSearchDismiss() }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Clear search"
+                    ) {
+                        onQueryChange("")
+                        onSearchDismiss()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Clear search",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonitorChipsRow(
+    selectedFilter: Int,
+    totalCount: Int,
+    activeCount: Int,
+    backgroundCount: Int,
+    onFilterSelected: (Int) -> Unit
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            FilterChipPill(
+                label = "All Running",
+                count = totalCount,
+                isSelected = selectedFilter == 0,
+                onClick = { onFilterSelected(0) }
+            )
+        }
+        item {
+            FilterChipPill(
+                label = "Active UI",
+                count = activeCount,
+                isSelected = selectedFilter == 1,
+                onClick = { onFilterSelected(1) }
+            )
+        }
+        item {
+            FilterChipPill(
+                label = "Background",
+                count = backgroundCount,
+                isSelected = selectedFilter == 2,
+                onClick = { onFilterSelected(2) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterChipsRow(
+    selectedFilter: SafetyLevel?,
+    totalCount: Int,
+    safeCount: Int,
+    cautionCount: Int,
+    userCount: Int,
+    onFilterSelected: (SafetyLevel?) -> Unit
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            FilterChipPill(
+                label = "All",
+                count = totalCount,
+                isSelected = selectedFilter == null,
+                onClick = { onFilterSelected(null) }
+            )
+        }
+        item {
+            FilterChipPill(
+                label = "Safe",
+                count = safeCount,
+                isSelected = selectedFilter == SafetyLevel.SAFE_DEBLOAT,
+                onClick = { onFilterSelected(SafetyLevel.SAFE_DEBLOAT) }
+            )
+        }
+        item {
+            FilterChipPill(
+                label = "Optional",
+                count = cautionCount,
+                isSelected = selectedFilter == SafetyLevel.CAUTION,
+                onClick = { onFilterSelected(SafetyLevel.CAUTION) }
+            )
+        }
+        item {
+            FilterChipPill(
+                label = "User",
+                count = userCount,
+                isSelected = selectedFilter == SafetyLevel.USER_APP,
+                onClick = { onFilterSelected(SafetyLevel.USER_APP) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterChipPill(
+    label: String,
+    count: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalAppColors.current
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (isSelected) colors.accentPrimary else colors.surface)
+            .border(
+                width = 1.dp,
+                color = if (isSelected) colors.accentPrimary else colors.border,
+                shape = CircleShape
+            )
+            .semantics { selected = isSelected }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp)
+    ) {
+        if (isSelected) {
+            StatusDot(color = colors.signalRed, size = 5.dp)
+        }
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isSelected) colors.onAccentPrimary else colors.textPrimary
+        )
+        Text(
+            text = "$count",
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = if (isSelected) colors.onAccentPrimary.copy(alpha = 0.75f) else colors.textMuted
+        )
+    }
+}
+
+@Composable
+private fun ShizukuStatusBanner(
+    tag: String,
+    title: String,
+    description: String,
+    actionLabel: String,
+    isWarning: Boolean,
+    onAction: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    val bgColor = if (isWarning) colors.signalRedSubtle else colors.surface
+    val borderColor = if (isWarning) colors.signalRed.copy(alpha = 0.45f) else colors.border
+    val dotColor = if (isWarning) colors.signalRed else colors.cautionText
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusDot(color = dotColor, size = 6.dp)
+                    Text(
+                        text = tag,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        color = if (isWarning) colors.signalRedText else colors.textSecondary
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = description,
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary,
+                    lineHeight = 15.sp
+                )
+            }
+
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isWarning) colors.signalRed else colors.accentPrimary,
+                    contentColor = if (isWarning) Color.White else colors.onAccentPrimary
+                ),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.heightIn(min = 38.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyStateCard(
+    isOfflineMonitor: Boolean,
+    onTapBackground: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTapBackground
+            )
+            .padding(top = 24.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.border, RoundedCornerShape(24.dp))
+                .dotMatrixBackground(dotColor = colors.dotGrid.copy(alpha = 0.5f))
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isOfflineMonitor) Icons.Outlined.Memory else Icons.Outlined.SearchOff,
+                contentDescription = null,
+                tint = if (isOfflineMonitor) colors.signalRedText else colors.textMuted,
+                modifier = Modifier.size(28.dp)
+            )
+            Text(
+                text = if (isOfflineMonitor) "TELEMETRY // PAUSED" else "NO PACKAGES MATCH",
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp,
+                color = colors.textPrimary
+            )
+            Text(
+                text = if (isOfflineMonitor) {
+                    "Start Shizuku to inspect live processes and memory usage."
+                } else {
+                    "Try clearing your search query or switching category filters."
+                },
+                fontSize = 12.5.sp,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun NothingSnackbar(message: String) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceElevated)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StatusDot(color = colors.signalRed, size = 6.dp)
+        Text(
+            text = message,
+            color = colors.textPrimary,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}

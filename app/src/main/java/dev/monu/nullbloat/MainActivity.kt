@@ -1,4 +1,4 @@
-package com.antigravity.appsentinel
+package dev.monu.nullbloat
 
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -8,9 +8,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import com.antigravity.appsentinel.ui.screens.MainScreen
-import com.antigravity.appsentinel.ui.theme.AppSentinelTheme
-import com.antigravity.appsentinel.viewmodel.MainViewModel
+import dev.monu.nullbloat.ui.screens.MainScreen
+import dev.monu.nullbloat.ui.theme.NullBloatTheme
+import dev.monu.nullbloat.viewmodel.MainViewModel
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
-            AppSentinelTheme(darkTheme = uiState.isDarkTheme) {
+            NullBloatTheme(darkTheme = uiState.isDarkTheme) {
                 MainScreen(viewModel = viewModel)
             }
         }

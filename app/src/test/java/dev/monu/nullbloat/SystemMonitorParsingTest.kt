@@ -1,7 +1,7 @@
-package com.antigravity.appsentinel
+package dev.monu.nullbloat
 
-import com.antigravity.appsentinel.data.CuratedKnowledgeBase
-import com.antigravity.appsentinel.model.SafetyLevel
+import dev.monu.nullbloat.data.CuratedKnowledgeBase
+import dev.monu.nullbloat.model.SafetyLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,15 +13,15 @@ class SystemMonitorParsingTest {
     @Test
     fun testForegroundPackageRegexMatching() {
         val dumpsysWindowSample = """
-            mCurrentFocus=Window{81c63d5 u0 com.antigravity.appsentinel/com.antigravity.appsentinel.MainActivity}
-            mFocusedApp=ActivityRecord{d1f5e88 u0 com.antigravity.appsentinel/.MainActivity t12}
+            mCurrentFocus=Window{81c63d5 u0 dev.monu.nullbloat/dev.monu.nullbloat.MainActivity}
+            mFocusedApp=ActivityRecord{d1f5e88 u0 dev.monu.nullbloat/.MainActivity t12}
         """.trimIndent()
 
         val m = Pattern.compile("(?:u\\d+\\s+)?([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)+)/")
             .matcher(dumpsysWindowSample)
 
         assertTrue(m.find())
-        assertEquals("com.antigravity.appsentinel", m.group(1))
+        assertEquals("dev.monu.nullbloat", m.group(1))
     }
 
     @Test
@@ -82,7 +82,7 @@ class SystemMonitorParsingTest {
     fun testPackageNameValidation() {
         val regex = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
 
-        assertTrue(regex.matches("com.antigravity.appsentinel"))
+        assertTrue(regex.matches("dev.monu.nullbloat"))
         assertTrue(regex.matches("com.android.systemui"))
         assertTrue(regex.matches("a.b.c.d_1"))
 

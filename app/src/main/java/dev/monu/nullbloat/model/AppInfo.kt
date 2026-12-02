@@ -1,4 +1,4 @@
-package com.antigravity.appsentinel.model
+package dev.monu.nullbloat.model
 
 enum class SafetyLevel(val label: String) {
     SAFE_DEBLOAT("Safe to Remove"),

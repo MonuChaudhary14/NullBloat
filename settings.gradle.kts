@@ -19,6 +19,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AppSentinel"
+rootProject.name = "NullBloat"
 include(":app")
 

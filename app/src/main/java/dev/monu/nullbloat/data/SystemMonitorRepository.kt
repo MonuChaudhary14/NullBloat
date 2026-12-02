@@ -1,12 +1,12 @@
-package com.antigravity.appsentinel.data
+package dev.monu.nullbloat.data
 
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import com.antigravity.appsentinel.model.AppInfo
-import com.antigravity.appsentinel.model.SafetyLevel
-import com.antigravity.appsentinel.model.SystemHealth
+import dev.monu.nullbloat.model.AppInfo
+import dev.monu.nullbloat.model.SafetyLevel
+import dev.monu.nullbloat.model.SystemHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.regex.Pattern

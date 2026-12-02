@@ -1,6 +1,6 @@
-# AppSentinel 🛡️
+# NullBloat 🛡️
 
-**AppSentinel** is a modern, privacy-focused Android system monitor and debloating utility engineered with Jetpack Compose, Material 3, and the Shizuku API. It provides real-time hardware telemetry and non-root system debloating with zero risk of bricking your device.
+**NullBloat** is a modern, privacy-focused Android system monitor and debloating utility engineered with Jetpack Compose, Material 3, and the Shizuku API. It provides real-time hardware telemetry and non-root system debloating with zero risk of bricking your device.
 
 ---
 
@@ -21,14 +21,14 @@
 * **❄️ Application Freezing:** Freeze (`pm disable-user`) and unfreeze background packages on demand to reclaim memory without removing packages.
 * **🔄 Instant One-Click Restoration:** Dedicated **Restorable** tab to instantly bring back removed or disabled system apps (`pm install-existing --user 0`).
 * **🧠 Curated Safety Knowledge Base:** Built-in intelligence categorization (`Safe Debloat`, `Caution / Optional`, `User App`, `System Core (Protected)`).
-* **🎨 Modern Material 3 Design:** Carefully tuned theme palette ("Twinkle" Twilight Charcoal & Warm Caramel Sand) with smooth interactions and responsive typography.
+* **🎨 Nothing OS Design Language:** Monochrome OLED dark mode (`#000000`) & matte paper light mode (`#F3F3F0`), signature Nothing Signal Red (`#D71921`) accents, dot-matrix RAM telemetry gauge, capsule controls, and tabular monospace readouts.
 
 ---
 
 ## 🏗️ Architecture
 
 ```
-com.antigravity.appsentinel
+dev.monu.nullbloat
 ├── data
 │   ├── CuratedKnowledgeBase.kt   # Package safety ratings & descriptions
 │   ├── ShizukuManager.kt          # Shizuku binder lifecycle & privileged shell execution
@@ -38,8 +38,9 @@ com.antigravity.appsentinel
 ├── ui
 │   ├── components
 │   │   ├── AppIcon.kt             # Asynchronous LRU-cached application icon loader
-│   │   ├── AppItemCard.kt         # Package detail card with freeze/restore/remove actions
-│   │   └── SystemHealthCard.kt    # Live memory telemetry card
+│   │   ├── AppItemCard.kt         # Package detail card with expandable notes & actions
+│   │   ├── NothingPrimitives.kt   # Dot-matrix gauge, dotted dividers, and status LEDs
+│   │   └── SystemHealthCard.kt    # Live dot-matrix memory telemetry widget
 │   ├── screens
 │   │   └── MainScreen.kt          # Primary dashboard (Monitor, Debloat, Restorable tabs)
 │   └── theme
@@ -55,7 +56,7 @@ com.antigravity.appsentinel
 
 1. Android 8.0 (Oreo / API 26) or higher.
 2. [Shizuku](https://shizuku.rikka.app/) installed and running on your Android device (via Wireless Debugging, ADB, or Root).
-3. Grant AppSentinel permission when prompted by Shizuku.
+3. Grant NullBloat permission when prompted by Shizuku.
 
 ---
 
@@ -68,8 +69,8 @@ com.antigravity.appsentinel
 ### Clone & Build
 ```bash
 # Clone the repository
-git clone https://github.com/MonuChaudhary14/App-Sentinel.git
-cd App-Sentinel
+git clone https://github.com/MonuChaudhary14/NullBloat.git
+cd NullBloat
 
 # Build debug APK
 ./gradlew assembleDebug
@@ -82,7 +83,7 @@ cd App-Sentinel
 
 ## 🔒 Safety & Reversibility
 
-AppSentinel operates strictly via user-level package management (`--user 0`):
+NullBloat operates strictly via user-level package management (`--user 0`):
 * System core APKs remain intact in the system partition.
 * Removed applications can be restored at any time directly within the app's **Restorable** tab or via ADB:
   ```bash

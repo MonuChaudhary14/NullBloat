@@ -1,4 +1,4 @@
-package com.antigravity.appsentinel.ui.components
+package dev.monu.nullbloat.ui.components
 
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -6,11 +6,12 @@ import android.graphics.Canvas
 import androidx.collection.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,7 +22,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.antigravity.appsentinel.ui.theme.LocalAppColors
+import dev.monu.nullbloat.ui.theme.LocalAppColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -48,7 +49,7 @@ object IconCache {
 fun AppIcon(
     packageName: String,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp
+    size: Dp = 44.dp
 ) {
     val context = LocalContext.current
     val colors = LocalAppColors.current
@@ -91,25 +92,29 @@ fun AppIcon(
         }
     }
 
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surfaceElevated),
+            .clip(shape)
+            .background(colors.surfaceElevated)
+            .border(1.dp, colors.border, shape),
         contentAlignment = Alignment.Center
     ) {
         if (iconBitmap != null) {
             Image(
                 bitmap = iconBitmap!!,
                 contentDescription = null,
-                modifier = Modifier.size(size)
+                modifier = Modifier
+                    .size(size)
+                    .clip(shape)
             )
         } else {
             Icon(
-                imageVector = Icons.Default.Android,
+                imageVector = Icons.Outlined.Android,
                 contentDescription = null,
                 tint = colors.textSecondary,
-                modifier = Modifier.size(size * 0.6f)
+                modifier = Modifier.size(size * 0.52f)
             )
         }
     }
