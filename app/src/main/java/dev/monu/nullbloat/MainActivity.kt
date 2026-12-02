@@ -6,8 +6,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import dev.monu.nullbloat.ui.components.NullBloatSplash
 import dev.monu.nullbloat.ui.screens.MainScreen
 import dev.monu.nullbloat.ui.theme.NullBloatTheme
 import dev.monu.nullbloat.viewmodel.MainViewModel
@@ -38,6 +49,10 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        splashScreen.setOnExitAnimationListener { provider ->
+            provider.remove()
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
@@ -51,8 +66,22 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
-            NullBloatTheme(themeMode = uiState.themeMode) {
-                MainScreen(viewModel = viewModel)
+            var showSplash by rememberSaveable { mutableStateOf(true) }
+
+            NullBloatTheme(
+                themeMode = uiState.themeMode,
+                forceDarkSystemBars = showSplash
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MainScreen(viewModel = viewModel)
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        exit = fadeOut(animationSpec = tween(durationMillis = 300))
+                    ) {
+                        NullBloatSplash(onFinished = { showSplash = false })
+                    }
+                }
             }
         }
     }

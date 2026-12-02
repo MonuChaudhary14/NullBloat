@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Pure OLED center standby LED dot matching Android 12+ 288dp splash icon spec -->
+    <path
+        android:fillColor="#D71921"
+        android:pathData="M144,144m-5,0a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+</vector>

@@ -133,6 +133,7 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun NullBloatTheme(
     themeMode: AppThemeMode = AppThemeMode.AUTO,
+    forceDarkSystemBars: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -148,8 +149,9 @@ fun NullBloatTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !darkTheme
-            insetsController.isAppearanceLightNavigationBars = !darkTheme
+            val useLightIcons = darkTheme || forceDarkSystemBars
+            insetsController.isAppearanceLightStatusBars = !useLightIcons
+            insetsController.isAppearanceLightNavigationBars = !useLightIcons
         }
     }
 
