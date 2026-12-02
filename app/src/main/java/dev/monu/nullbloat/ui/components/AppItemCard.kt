@@ -37,28 +37,32 @@ import dev.monu.nullbloat.model.SafetyLevel
 import dev.monu.nullbloat.ui.theme.LocalAppColors
 import java.util.Locale
 
+private val CardShape = RoundedCornerShape(20.dp)
+private val RamBadgeShape = RoundedCornerShape(10.dp)
+private val DrawerShape = RoundedCornerShape(12.dp)
+private val DialogShape = RoundedCornerShape(24.dp)
+
 @Composable
 fun AppItemCard(
     app: AppInfo,
-    onFreeze: () -> Unit,
-    onUnfreeze: () -> Unit,
-    onUninstall: () -> Unit,
-    onRestore: () -> Unit,
+    onFreeze: (AppInfo) -> Unit,
+    onUnfreeze: (AppInfo) -> Unit,
+    onUninstall: (AppInfo) -> Unit,
+    onRestore: (AppInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
     var showUninstallDialog by remember { mutableStateOf(false) }
     var isExpanded by remember { mutableStateOf(false) }
 
-    val cardShape = RoundedCornerShape(20.dp)
     val isInactive = !app.isEnabled || app.isUninstalledForUser
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
+            .clip(CardShape)
             .background(colors.surface)
-            .border(1.dp, colors.border, cardShape)
+            .border(1.dp, colors.border, CardShape)
             .clickable(
                 enabled = app.description.isNotBlank(),
                 onClickLabel = "Toggle package details"
@@ -150,12 +154,14 @@ fun AppItemCard(
                     val isHeavyRam = app.ramUsageMb >= 1024f
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isHeavyRam) colors.signalRedSubtle else colors.surfaceElevated)
+                            .background(
+                                color = if (isHeavyRam) colors.signalRedSubtle else colors.surfaceElevated,
+                                shape = RamBadgeShape
+                            )
                             .border(
                                 width = 1.dp,
                                 color = if (isHeavyRam) colors.signalRed.copy(alpha = 0.4f) else colors.border,
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RamBadgeShape
                             )
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
@@ -180,9 +186,8 @@ fun AppItemCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceElevated)
-                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                        .background(colors.surfaceElevated, DrawerShape)
+                        .border(1.dp, colors.border, DrawerShape)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -247,7 +252,7 @@ fun AppItemCard(
                             tint = colors.onAccentPrimary,
                             bg = colors.accentPrimary,
                             borderColor = colors.accentPrimary,
-                            onClick = onRestore
+                            onClick = { onRestore(app) }
                         )
                     } else if (app.safetyLevel != SafetyLevel.SYSTEM_CORE) {
                         if (app.isEnabled) {
@@ -257,7 +262,7 @@ fun AppItemCard(
                                 tint = colors.textPrimary,
                                 bg = colors.surfaceElevated,
                                 borderColor = colors.border,
-                                onClick = onFreeze
+                                onClick = { onFreeze(app) }
                             )
                         } else {
                             CapsuleActionButton(
@@ -266,7 +271,7 @@ fun AppItemCard(
                                 tint = colors.onAccentPrimary,
                                 bg = colors.accentPrimary,
                                 borderColor = colors.accentPrimary,
-                                onClick = onUnfreeze
+                                onClick = { onUnfreeze(app) }
                             )
                         }
 
@@ -283,8 +288,7 @@ fun AppItemCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated)
+                                .background(colors.surfaceElevated, CircleShape)
                                 .border(1.dp, colors.border, CircleShape)
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                 .semantics(mergeDescendants = true) {}
@@ -314,7 +318,7 @@ fun AppItemCard(
         AlertDialog(
             onDismissRequest = { showUninstallDialog = false },
             containerColor = colors.surface,
-            shape = RoundedCornerShape(24.dp),
+            shape = DialogShape,
             title = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
@@ -338,9 +342,8 @@ fun AppItemCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                            .background(colors.surfaceElevated, RamBadgeShape)
+                            .border(1.dp, colors.border, RamBadgeShape)
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -364,7 +367,7 @@ fun AppItemCard(
                 Button(
                     onClick = {
                         showUninstallDialog = false
-                        onUninstall()
+                        onUninstall(app)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalRed,

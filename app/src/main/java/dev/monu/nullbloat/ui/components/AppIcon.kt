@@ -27,9 +27,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
+private val IconContainerShape = RoundedCornerShape(14.dp)
+
 object IconCache {
-    // 200 items capped at scaled size (96x96 is only ~36KB per icon vs 1+ MB unscaled)
-    private val cache = LruCache<String, ImageBitmap>(200)
+    // 500 items keeps all installed apps cached in RAM (~18MB max at 96x96)
+    private val cache = LruCache<String, ImageBitmap>(500)
     private val failedPackages = ConcurrentHashMap.newKeySet<String>()
 
     fun get(packageName: String): ImageBitmap? = cache[packageName]
@@ -71,9 +73,8 @@ fun AppIcon(
                         }
                     } ?: throw IllegalArgumentException("Icon not found")
 
-                    // Render at target device resolution rather than huge intrinsic dimensions (432x432+)
                     val density = context.resources.displayMetrics.density
-                    val targetPx = (size.value * density).toInt().coerceIn(72, 144)
+                    val targetPx = (size.value * density).toInt().coerceIn(72, 128)
                     val bitmap = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bitmap)
                     drawable.setBounds(0, 0, targetPx, targetPx)
@@ -92,22 +93,19 @@ fun AppIcon(
         }
     }
 
-    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .size(size)
-            .clip(shape)
+            .clip(IconContainerShape)
             .background(colors.surfaceElevated)
-            .border(1.dp, colors.border, shape),
+            .border(1.dp, colors.border, IconContainerShape),
         contentAlignment = Alignment.Center
     ) {
         if (iconBitmap != null) {
             Image(
                 bitmap = iconBitmap!!,
                 contentDescription = null,
-                modifier = Modifier
-                    .size(size)
-                    .clip(shape)
+                modifier = Modifier.size(size)
             )
         } else {
             Icon(

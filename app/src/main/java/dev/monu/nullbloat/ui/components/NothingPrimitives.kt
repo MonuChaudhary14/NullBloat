@@ -3,6 +3,7 @@ package dev.monu.nullbloat.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -10,9 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -21,33 +24,46 @@ import kotlin.math.roundToInt
 
 /**
  * Subtle Nothing OS micro-dot matrix backdrop for hardware telemetry widgets.
+ * Caches dot geometry per size/density via drawWithCache.
  */
 fun Modifier.dotMatrixBackground(
     dotColor: Color,
     spacing: Dp = 14.dp,
     dotRadius: Dp = 0.85.dp
-): Modifier = this.drawBehind {
+): Modifier = this.drawWithCache {
     val stepPx = spacing.toPx()
     val radiusPx = dotRadius.toPx()
-    if (stepPx <= 0f) return@drawBehind
+    val w = size.width
+    val h = size.height
+    val points = if (stepPx > 0f) {
+        buildList {
+            var y = stepPx * 0.7f
+            while (y < h) {
+                var x = stepPx * 0.7f
+                while (x < w) {
+                    add(Offset(x, y))
+                    x += stepPx
+                }
+                y += stepPx
+            }
+        }
+    } else {
+        emptyList()
+    }
 
-    var y = stepPx * 0.7f
-    while (y < size.height) {
-        var x = stepPx * 0.7f
-        while (x < size.width) {
+    onDrawBehind {
+        for (i in points.indices) {
             drawCircle(
                 color = dotColor,
                 radius = radiusPx,
-                center = Offset(x, y)
+                center = points[i]
             )
-            x += stepPx
         }
-        y += stepPx
     }
 }
 
 /**
- * Crisp horizontal dotted hairline divider inspired by Nothing OS hardware labels.
+ * Crisp horizontal dotted hairline divider rendered in a single GPU draw call.
  */
 @Composable
 fun DottedDivider(
@@ -56,25 +72,30 @@ fun DottedDivider(
     dotDiameter: Dp = 1.5.dp,
     gap: Dp = 4.dp
 ) {
-    Canvas(
+    Spacer(
         modifier = modifier
             .fillMaxWidth()
             .height(dotDiameter)
             .clearAndSetSemantics { }
-    ) {
-        val radius = dotDiameter.toPx() / 2f
-        val step = dotDiameter.toPx() + gap.toPx()
-        val cy = size.height / 2f
-        var x = radius
-        while (x <= size.width - radius) {
-            drawCircle(
-                color = color,
-                radius = radius,
-                center = Offset(x, cy)
-            )
-            x += step
-        }
-    }
+            .drawWithCache {
+                val strokeWidth = dotDiameter.toPx()
+                val step = strokeWidth + gap.toPx()
+                val cy = size.height / 2f
+                val effect = PathEffect.dashPathEffect(floatArrayOf(0f, step), 0f)
+                val start = Offset(strokeWidth / 2f, cy)
+                val end = Offset((size.width - strokeWidth / 2f).coerceAtLeast(strokeWidth / 2f), cy)
+                onDrawBehind {
+                    drawLine(
+                        color = color,
+                        start = start,
+                        end = end,
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round,
+                        pathEffect = effect
+                    )
+                }
+            }
+    )
 }
 
 /**

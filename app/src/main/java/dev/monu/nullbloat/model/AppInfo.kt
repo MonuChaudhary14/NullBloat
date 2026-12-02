@@ -1,5 +1,7 @@
 package dev.monu.nullbloat.model
 
+import androidx.compose.runtime.Immutable
+
 enum class SafetyLevel(val label: String) {
     SAFE_DEBLOAT("Safe to Remove"),
     CAUTION("Caution / Optional"),
@@ -7,6 +9,7 @@ enum class SafetyLevel(val label: String) {
     SYSTEM_CORE("System Core (Protected)")
 }
 
+@Immutable
 data class AppInfo(
     val packageName: String,
     val appName: String,
@@ -22,6 +25,7 @@ data class AppInfo(
     val hasActiveActivities: Boolean = false
 )
 
+@Immutable
 data class SystemHealth(
     val totalRamMb: Float = 7600f,
     val usedRamMb: Float = 0f,

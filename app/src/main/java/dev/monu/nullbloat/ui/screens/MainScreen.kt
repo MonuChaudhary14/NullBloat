@@ -1,13 +1,31 @@
 package dev.monu.nullbloat.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -16,12 +34,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -36,11 +59,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.monu.nullbloat.model.AppInfo
 import dev.monu.nullbloat.model.SafetyLevel
 import dev.monu.nullbloat.ui.components.*
 import dev.monu.nullbloat.ui.theme.LocalAppColors
 import dev.monu.nullbloat.viewmodel.MainViewModel
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     viewModel: MainViewModel,
@@ -51,6 +76,48 @@ fun MainScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val monitorListState = rememberLazyListState()
+    val debloatListState = rememberLazyListState()
+    val restorableListState = rememberLazyListState()
+    val pullRefreshState = rememberPullToRefreshState()
+
+    val onFreezeApp = remember(viewModel, focusManager) {
+        { app: AppInfo ->
+            focusManager.clearFocus()
+            viewModel.freezeApp(app)
+        }
+    }
+    val onUnfreezeApp = remember(viewModel, focusManager) {
+        { app: AppInfo ->
+            focusManager.clearFocus()
+            viewModel.unfreezeApp(app)
+        }
+    }
+    val onUninstallApp = remember(viewModel, focusManager) {
+        { app: AppInfo ->
+            focusManager.clearFocus()
+            viewModel.uninstallApp(app)
+        }
+    }
+    val onRestoreApp = remember(viewModel, focusManager) {
+        { app: AppInfo ->
+            focusManager.clearFocus()
+            viewModel.restoreApp(app)
+        }
+    }
+
+    LaunchedEffect(pullRefreshState.isRefreshing) {
+        if (pullRefreshState.isRefreshing) {
+            focusManager.clearFocus()
+            viewModel.refreshData()
+        }
+    }
+
+    LaunchedEffect(uiState.isRefreshing) {
+        if (!uiState.isRefreshing) {
+            pullRefreshState.endRefresh()
+        }
+    }
 
     LaunchedEffect(uiState.userMessage) {
         uiState.userMessage?.let { msg ->
@@ -69,32 +136,30 @@ fun MainScreen(
         runningApps.count { !it.isForeground && !it.hasActiveActivities }
     }
 
-    val displayedApps = remember(uiState, runningApps) {
-        var list = uiState.apps
+    val queryLower = remember(uiState.searchQuery) { uiState.searchQuery.trim().lowercase() }
 
-        list = when (uiState.selectedTab) {
-            0 -> when (uiState.selectedMonitorFilter) {
-                1 -> runningApps.filter { it.isForeground || it.hasActiveActivities }
-                2 -> runningApps.filter { !it.isForeground && !it.hasActiveActivities }
-                else -> runningApps
-            }
-            1 -> list.filter { !it.isUninstalledForUser }
-            2 -> list.filter { it.isUninstalledForUser || !it.isEnabled }
-            else -> list
+    val monitorApps = remember(runningApps, uiState.selectedMonitorFilter, queryLower) {
+        val base = when (uiState.selectedMonitorFilter) {
+            1 -> runningApps.filter { it.isForeground || it.hasActiveActivities }
+            2 -> runningApps.filter { !it.isForeground && !it.hasActiveActivities }
+            else -> runningApps
         }
+        filterByQuery(base, queryLower)
+    }
 
-        if (uiState.selectedSafetyFilter != null && uiState.selectedTab == 1) {
-            list = list.filter { it.safetyLevel == uiState.selectedSafetyFilter }
+    val debloatApps = remember(uiState.apps, uiState.selectedSafetyFilter, queryLower) {
+        val installed = uiState.apps.filter { !it.isUninstalledForUser }
+        val filtered = if (uiState.selectedSafetyFilter != null) {
+            installed.filter { it.safetyLevel == uiState.selectedSafetyFilter }
+        } else {
+            installed
         }
+        filterByQuery(filtered, queryLower)
+    }
 
-        if (uiState.searchQuery.isNotBlank()) {
-            val q = uiState.searchQuery.trim().lowercase()
-            list = list.filter {
-                it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-            }
-        }
-
-        list
+    val restorableApps = remember(uiState.apps, queryLower) {
+        val base = uiState.apps.filter { it.isUninstalledForUser || !it.isEnabled }
+        filterByQuery(base, queryLower)
     }
 
     val safeCount = remember(uiState.apps) {
@@ -144,18 +209,13 @@ fun MainScreen(
                         "${runningApps.size} RUNNING · $runningActiveCount ACTIVE · $runningBgCount BG"
                     }
                     1 -> "$totalInstalledCount PACKAGES INSTALLED"
-                    2 -> "${displayedApps.size} DISABLED & REMOVED"
+                    2 -> "${restorableApps.size} DISABLED & REMOVED"
                     else -> ""
                 },
                 isDarkTheme = uiState.isDarkTheme,
-                isRefreshing = uiState.isRefreshing,
                 onToggleTheme = {
                     focusManager.clearFocus()
                     viewModel.toggleTheme()
-                },
-                onRefresh = {
-                    focusManager.clearFocus()
-                    viewModel.refreshData()
                 }
             )
         },
@@ -169,116 +229,245 @@ fun MainScreen(
             )
         }
     ) { paddingValues ->
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .clipToBounds()
+                .nestedScroll(pullRefreshState.nestedScrollConnection)
         ) {
-            if (!uiState.shizukuConnected) {
-                ShizukuStatusBanner(
-                    tag = "DAEMON // OFFLINE",
-                    title = "Shizuku is not running",
-                    description = "Process telemetry and user-level debloating require an active Shizuku binder.",
-                    actionLabel = "Open Shizuku",
-                    isWarning = true,
-                    onAction = { viewModel.openShizukuApp(context) }
-                )
-            } else if (!uiState.shizukuPermissionGranted) {
-                ShizukuStatusBanner(
-                    tag = "ACCESS // LOCKED",
-                    title = "Permission Required",
-                    description = "Grant Shizuku authorization to inspect active processes and manage packages.",
-                    actionLabel = "Grant",
-                    isWarning = false,
-                    onAction = { viewModel.requestShizukuPermission() }
-                )
-            }
-
-            if (uiState.selectedTab == 0) {
-                SystemHealthCard(health = uiState.systemHealth)
-            }
-
-            SearchBar(
-                query = uiState.searchQuery,
-                onQueryChange = { viewModel.setSearchQuery(it) },
-                onSearchDismiss = { focusManager.clearFocus() }
-            )
-
-            if (uiState.selectedTab == 0) {
-                MonitorChipsRow(
-                    selectedFilter = uiState.selectedMonitorFilter,
-                    totalCount = runningApps.size,
-                    activeCount = runningActiveCount,
-                    backgroundCount = runningBgCount,
-                    onFilterSelected = {
-                        focusManager.clearFocus()
-                        viewModel.setMonitorFilter(it)
-                    }
-                )
-            }
-
-            if (uiState.selectedTab == 1) {
-                FilterChipsRow(
-                    selectedFilter = uiState.selectedSafetyFilter,
-                    totalCount = totalInstalledCount,
-                    safeCount = safeCount,
-                    cautionCount = cautionCount,
-                    userCount = userCount,
-                    onFilterSelected = {
-                        focusManager.clearFocus()
-                        viewModel.setSelectedFilter(it)
-                    }
-                )
-            }
-
-            if (uiState.isLoading && displayedApps.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = colors.signalRed,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(32.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!uiState.shizukuConnected) {
+                    ShizukuStatusBanner(
+                        tag = "DAEMON // OFFLINE",
+                        title = "Shizuku is not running",
+                        description = "Process telemetry and user-level debloating require an active Shizuku binder.",
+                        actionLabel = "Open Shizuku",
+                        isWarning = true,
+                        onAction = { viewModel.openShizukuApp(context) }
+                    )
+                } else if (!uiState.shizukuPermissionGranted) {
+                    ShizukuStatusBanner(
+                        tag = "ACCESS // LOCKED",
+                        title = "Permission Required",
+                        description = "Grant Shizuku authorization to inspect active processes and manage packages.",
+                        actionLabel = "Grant",
+                        isWarning = false,
+                        onAction = { viewModel.requestShizukuPermission() }
                     )
                 }
-            } else if (displayedApps.isEmpty()) {
-                EmptyStateCard(
-                    isOfflineMonitor = uiState.selectedTab == 0 && !uiState.shizukuConnected,
-                    onTapBackground = { focusManager.clearFocus() }
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    items(displayedApps, key = { it.packageName }) { app ->
-                        AppItemCard(
-                            app = app,
-                            onFreeze = {
-                                focusManager.clearFocus()
-                                viewModel.freezeApp(app)
-                            },
-                            onUnfreeze = {
-                                focusManager.clearFocus()
-                                viewModel.unfreezeApp(app)
-                            },
-                            onUninstall = {
-                                focusManager.clearFocus()
-                                viewModel.uninstallApp(app)
-                            },
-                            onRestore = {
-                                focusManager.clearFocus()
-                                viewModel.restoreApp(app)
+
+                AnimatedContent(
+                    targetState = uiState.selectedTab,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                        ) { width ->
+                            if (forward) (width * 0.14f).toInt() else -(width * 0.14f).toInt()
+                        } + fadeIn(animationSpec = tween(durationMillis = 200))
+
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                        ) { width ->
+                            if (forward) -(width * 0.10f).toInt() else (width * 0.10f).toInt()
+                        } + fadeOut(animationSpec = tween(durationMillis = 150))
+
+                        enter togetherWith exit
+                    },
+                    label = "tabTransition"
+                ) { targetTab ->
+                    if (targetTab == 0) {
+                        val isGhostLoading = uiState.isLoading && monitorApps.isEmpty()
+                        val ghostAlphaState = if (isGhostLoading) rememberGhostPulseAlphaState() else null
+                        LazyColumn(
+                            state = monitorListState,
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp)
+                        ) {
+                            item(key = "system_health") {
+                                if (ghostAlphaState != null) {
+                                    GhostSystemHealthCard(pulseAlphaState = ghostAlphaState)
+                                } else {
+                                    SystemHealthCard(health = uiState.systemHealth)
+                                }
                             }
-                        )
+
+                            stickyHeader(key = "monitor_controls") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(colors.bg)
+                                        .padding(top = 2.dp, bottom = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    SearchBar(
+                                        query = uiState.searchQuery,
+                                        onQueryChange = { viewModel.setSearchQuery(it) },
+                                        onSearchDismiss = { focusManager.clearFocus() }
+                                    )
+                                    MonitorChipsRow(
+                                        selectedFilter = uiState.selectedMonitorFilter,
+                                        totalCount = runningApps.size,
+                                        activeCount = runningActiveCount,
+                                        backgroundCount = runningBgCount,
+                                        onFilterSelected = {
+                                            focusManager.clearFocus()
+                                            viewModel.setMonitorFilter(it)
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (ghostAlphaState != null) {
+                                ghostAppItems(
+                                    showRamBadge = true,
+                                    pulseAlphaState = ghostAlphaState
+                                )
+                            } else if (monitorApps.isEmpty()) {
+                                item(key = "monitor_empty") {
+                                    EmptyStateCard(
+                                        isOfflineMonitor = !uiState.shizukuConnected,
+                                        onTapBackground = { focusManager.clearFocus() }
+                                    )
+                                }
+                            } else {
+                                appItems(
+                                    apps = monitorApps,
+                                    onFreeze = onFreezeApp,
+                                    onUnfreeze = onUnfreezeApp,
+                                    onUninstall = onUninstallApp,
+                                    onRestore = onRestoreApp
+                                )
+                            }
+                        }
+                    } else {
+                        val tabApps = if (targetTab == 1) debloatApps else restorableApps
+                        val tabListState = if (targetTab == 1) debloatListState else restorableListState
+                        val isGhostLoading = uiState.isLoading && tabApps.isEmpty()
+                        val ghostAlphaState = if (isGhostLoading) rememberGhostPulseAlphaState() else null
+
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SearchBar(
+                                query = uiState.searchQuery,
+                                onQueryChange = { viewModel.setSearchQuery(it) },
+                                onSearchDismiss = { focusManager.clearFocus() }
+                            )
+
+                            if (targetTab == 1) {
+                                FilterChipsRow(
+                                    selectedFilter = uiState.selectedSafetyFilter,
+                                    totalCount = totalInstalledCount,
+                                    safeCount = safeCount,
+                                    cautionCount = cautionCount,
+                                    userCount = userCount,
+                                    onFilterSelected = {
+                                        focusManager.clearFocus()
+                                        viewModel.setSelectedFilter(it)
+                                    }
+                                )
+                            }
+
+                            LazyColumn(
+                                state = tabListState,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 16.dp)
+                            ) {
+                                if (ghostAlphaState != null) {
+                                    ghostAppItems(
+                                        showRamBadge = false,
+                                        pulseAlphaState = ghostAlphaState
+                                    )
+                                } else if (tabApps.isEmpty()) {
+                                    item(key = "tab_empty") {
+                                        EmptyStateCard(
+                                            isOfflineMonitor = false,
+                                            onTapBackground = { focusManager.clearFocus() }
+                                        )
+                                    }
+                                } else {
+                                    appItems(
+                                        apps = tabApps,
+                                        onFreeze = onFreezeApp,
+                                        onUnfreeze = onUnfreezeApp,
+                                        onUninstall = onUninstallApp,
+                                        onRestore = onRestoreApp
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+
+            PullToRefreshContainer(
+                state = pullRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = colors.surfaceElevated,
+                contentColor = colors.signalRed
+            )
         }
+    }
+}
+
+private val GHOST_TITLE_FRACTIONS = listOf(0.56f, 0.72f, 0.48f, 0.64f, 0.52f)
+
+private fun LazyListScope.ghostAppItems(
+    showRamBadge: Boolean,
+    pulseAlphaState: State<Float>
+) {
+    items(GHOST_TITLE_FRACTIONS.size, key = { "ghost_$it" }) { index ->
+        GhostAppItemCard(
+            titleWidthFraction = GHOST_TITLE_FRACTIONS[index],
+            showRamBadge = showRamBadge,
+            pulseAlphaState = pulseAlphaState
+        )
+    }
+}
+
+private fun filterByQuery(apps: List<AppInfo>, queryLower: String): List<AppInfo> {
+    if (queryLower.isBlank()) return apps
+    return apps.filter {
+        it.appName.lowercase().contains(queryLower) || it.packageName.lowercase().contains(queryLower)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun LazyListScope.appItems(
+    apps: List<AppInfo>,
+    onFreeze: (AppInfo) -> Unit,
+    onUnfreeze: (AppInfo) -> Unit,
+    onUninstall: (AppInfo) -> Unit,
+    onRestore: (AppInfo) -> Unit
+) {
+    items(
+        items = apps,
+        key = { it.packageName },
+        contentType = { "app_card" }
+    ) { app ->
+        AppItemCard(
+            app = app,
+            onFreeze = onFreeze,
+            onUnfreeze = onUnfreeze,
+            onUninstall = onUninstall,
+            onRestore = onRestore,
+            modifier = Modifier.animateItemPlacement(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+        )
     }
 }
 
@@ -289,9 +478,7 @@ private fun TopBar(
     statusDotColor: Color,
     subtitle: String,
     isDarkTheme: Boolean,
-    isRefreshing: Boolean,
-    onToggleTheme: () -> Unit,
-    onRefresh: () -> Unit
+    onToggleTheme: () -> Unit
 ) {
     val colors = LocalAppColors.current
 
@@ -328,61 +515,53 @@ private fun TopBar(
                     )
                 }
 
-                Text(
-                    text = title,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                    letterSpacing = (-0.6).sp
-                )
-
-                if (subtitle.isNotEmpty()) {
+                AnimatedContent(
+                    targetState = title,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 5 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 5 })
+                    },
+                    label = "topBarTitle"
+                ) { animatedTitle ->
                     Text(
-                        text = subtitle,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TopBarIconButton(
-                    contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
-                    onClick = onToggleTheme
-                ) {
-                    Icon(
-                        imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        contentDescription = null,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(19.dp)
+                        text = animatedTitle,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        letterSpacing = (-0.6).sp
                     )
                 }
 
-                TopBarIconButton(
-                    contentDescription = "Refresh telemetry",
-                    onClick = onRefresh
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.signalRed
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(19.dp)
+                AnimatedContent(
+                    targetState = subtitle,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    },
+                    label = "topBarSubtitle"
+                ) { animatedSubtitle ->
+                    if (animatedSubtitle.isNotEmpty()) {
+                        Text(
+                            text = animatedSubtitle,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+
+            TopBarIconButton(
+                contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
+                onClick = onToggleTheme
+            ) {
+                Icon(
+                    imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
@@ -428,13 +607,22 @@ private fun BottomNavBar(
             )
             navItems.forEach { (index, label, icon) ->
                 val isSelected = selectedTab == index
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.08f else 1.0f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                    label = "navIconScale"
+                )
                 NavigationBarItem(
                     selected = isSelected,
                     onClick = { onTabSelected(index) },
                     icon = {
                         Icon(
                             imageVector = icon,
-                            contentDescription = null
+                            contentDescription = null,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
                         )
                     },
                     label = {
@@ -442,7 +630,11 @@ private fun BottomNavBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (isSelected) {
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = scaleIn(tween(180)) + fadeIn(tween(150)),
+                                exit = scaleOut(tween(120)) + fadeOut(tween(100))
+                            ) {
                                 StatusDot(color = colors.signalRed, size = 4.dp)
                             }
                             Text(
@@ -646,6 +838,26 @@ private fun FilterChipPill(
     onClick: () -> Unit
 ) {
     val colors = LocalAppColors.current
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) colors.accentPrimary else colors.surface,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) colors.accentPrimary else colors.border,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipBorder"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isSelected) colors.onAccentPrimary else colors.textPrimary,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipLabel"
+    )
+    val countColor by animateColorAsState(
+        targetValue = if (isSelected) colors.onAccentPrimary.copy(alpha = 0.75f) else colors.textMuted,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipCount"
+    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -653,31 +865,35 @@ private fun FilterChipPill(
         modifier = Modifier
             .heightIn(min = 38.dp)
             .clip(CircleShape)
-            .background(if (isSelected) colors.accentPrimary else colors.surface)
+            .background(bgColor)
             .border(
                 width = 1.dp,
-                color = if (isSelected) colors.accentPrimary else colors.border,
+                color = borderColor,
                 shape = CircleShape
             )
             .semantics { selected = isSelected }
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 7.dp)
     ) {
-        if (isSelected) {
+        AnimatedVisibility(
+            visible = isSelected,
+            enter = scaleIn(tween(160)) + fadeIn(tween(140)),
+            exit = scaleOut(tween(110)) + fadeOut(tween(100))
+        ) {
             StatusDot(color = colors.signalRed, size = 5.dp)
         }
         Text(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (isSelected) colors.onAccentPrimary else colors.textPrimary
+            color = labelColor
         )
         Text(
             text = "$count",
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            color = if (isSelected) colors.onAccentPrimary.copy(alpha = 0.75f) else colors.textMuted
+            color = countColor
         )
     }
 }
@@ -769,13 +985,13 @@ private fun EmptyStateCard(
     val colors = LocalAppColors.current
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onTapBackground
             )
-            .padding(top = 24.dp),
+            .padding(top = 12.dp),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
