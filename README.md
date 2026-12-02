@@ -21,7 +21,7 @@
 * **❄️ Application Freezing:** Freeze (`pm disable-user`) and unfreeze background packages on demand to reclaim memory without removing APKs.
 * **🔄 Instant One-Click Restoration:** Dedicated **Restorable** tab to restore removed or disabled system apps (`cmd package install-existing --user 0`).
 * **🧠 Curated Safety Knowledge Base:** Built-in package classification (`Safe to Remove`, `Optional`, `User App`, `System Core`) with tap-to-expand package notes.
-* **🎨 Nothing OS Design Language:** Pure OLED dark mode (`#000000`) & matte paper light mode (`#F3F3F0`), Nothing Signal Red (`#D71921`) accents, dot-matrix RAM telemetry gauge, capsule controls, tabular monospace readouts, and a 7×7 dot-matrix `Ø` adaptive & monochrome launcher icon.
+* **🎨 Nothing OS Design Language:** 3 theme modes (**Auto (System)**, **Light**, **Dark**) with a circular reveal transition, pure OLED black (`#000000`) & matte paper (`#F3F3F0`) palettes, Nothing Signal Red (`#D71921`) accents, dot-matrix RAM telemetry gauge, capsule controls, tabular monospace readouts, and a 7×7 dot-matrix `Ø` adaptive & monochrome launcher icon.
 * **🌀 Responsive Motion & Telemetry UX:** Scroll-collapsible RAM widget with sticky search and filter chips, pull-to-refresh across all tabs, pulsing ghost skeleton loading states, and directional tab transitions.
 
 ---

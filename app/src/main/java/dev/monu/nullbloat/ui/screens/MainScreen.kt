@@ -1,8 +1,11 @@
 package dev.monu.nullbloat.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,15 +47,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -68,10 +81,12 @@ import androidx.compose.ui.unit.sp
 import dev.monu.nullbloat.model.AppInfo
 import dev.monu.nullbloat.model.SafetyLevel
 import dev.monu.nullbloat.ui.components.*
+import dev.monu.nullbloat.ui.theme.AppThemeMode
 import dev.monu.nullbloat.ui.theme.LocalAppColors
 import dev.monu.nullbloat.viewmodel.MainViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,8 +109,48 @@ fun MainScreen(
     val debloatUserListState = rememberLazyListState()
     val restorableListState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
+    val rootView = LocalView.current
 
     val coroutineScope = rememberCoroutineScope()
+    var revealSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var revealOrigin by remember { mutableStateOf(Offset.Zero) }
+    val revealProgress = remember { Animatable(0f) }
+    var revealJob by remember { mutableStateOf<Job?>(null) }
+    val revealPath = remember { Path() }
+
+    val onCycleThemeWithReveal = remember(viewModel, focusManager, rootView, coroutineScope) {
+        { buttonCenter: Offset ->
+            focusManager.clearFocus()
+            val w = rootView.width
+            val h = rootView.height
+            val captured = if (w > 0 && h > 0) {
+                try {
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val canvas = AndroidCanvas(bmp)
+                    rootView.draw(canvas)
+                    bmp.asImageBitmap()
+                } catch (_: Throwable) {
+                    null
+                }
+            } else null
+
+            viewModel.cycleThemeMode()
+
+            if (captured != null) {
+                revealJob?.cancel()
+                revealOrigin = buttonCenter
+                revealSnapshot = captured
+                revealJob = coroutineScope.launch {
+                    revealProgress.snapTo(0f)
+                    revealProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+                    )
+                    revealSnapshot = null
+                }
+            }
+        }
+    }
     var ramMaxHeightPx by remember { mutableIntStateOf(0) }
     var ramOffsetPx by remember { mutableFloatStateOf(0f) }
     var snapJob by remember { mutableStateOf<Job?>(null) }
@@ -231,60 +286,58 @@ fun MainScreen(
         uiState.apps.count { !it.isUninstalledForUser }
     }
 
-    Scaffold(
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                NothingSnackbar(message = data.visuals.message)
-            }
-        },
-        containerColor = colors.bg,
-        topBar = {
-            TopBar(
-                title = when (uiState.selectedTab) {
-                    0 -> "Monitor"
-                    1 -> "Debloat"
-                    2 -> "Restorable"
-                    else -> "NullBloat"
-                },
-                statusEyebrow = when {
-                    !uiState.shizukuConnected -> "SHIZUKU // OFFLINE"
-                    !uiState.shizukuPermissionGranted -> "SHIZUKU // AUTH REQUIRED"
-                    else -> "SHIZUKU // ONLINE"
-                },
-                statusDotColor = when {
-                    !uiState.shizukuConnected -> colors.signalRed
-                    !uiState.shizukuPermissionGranted -> colors.cautionText
-                    else -> colors.safeText
-                },
-                subtitle = when (uiState.selectedTab) {
-                    0 -> if (!uiState.shizukuConnected) {
-                        "Telemetry paused • Start Shizuku"
-                    } else if (!uiState.shizukuPermissionGranted) {
-                        "Permission required for process scan"
-                    } else {
-                        "${runningApps.size} RUNNING · $runningActiveCount ACTIVE · $runningBgCount BG"
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    NothingSnackbar(message = data.visuals.message)
+                }
+            },
+            containerColor = colors.bg,
+            topBar = {
+                TopBar(
+                    title = when (uiState.selectedTab) {
+                        0 -> "Monitor"
+                        1 -> "Debloat"
+                        2 -> "Restorable"
+                        else -> "NullBloat"
+                    },
+                    statusEyebrow = when {
+                        !uiState.shizukuConnected -> "SHIZUKU // OFFLINE"
+                        !uiState.shizukuPermissionGranted -> "SHIZUKU // AUTH REQUIRED"
+                        else -> "SHIZUKU // ONLINE"
+                    },
+                    statusDotColor = when {
+                        !uiState.shizukuConnected -> colors.signalRed
+                        !uiState.shizukuPermissionGranted -> colors.cautionText
+                        else -> colors.safeText
+                    },
+                    subtitle = when (uiState.selectedTab) {
+                        0 -> if (!uiState.shizukuConnected) {
+                            "Telemetry paused • Start Shizuku"
+                        } else if (!uiState.shizukuPermissionGranted) {
+                            "Permission required for process scan"
+                        } else {
+                            "${runningApps.size} RUNNING · $runningActiveCount ACTIVE · $runningBgCount BG"
+                        }
+                        1 -> "$totalInstalledCount PACKAGES INSTALLED"
+                        2 -> "${restorableApps.size} DISABLED & REMOVED"
+                        else -> ""
+                    },
+                    themeMode = uiState.themeMode,
+                    onCycleTheme = onCycleThemeWithReveal
+                )
+            },
+            bottomBar = {
+                BottomNavBar(
+                    selectedTab = uiState.selectedTab,
+                    onTabSelected = {
+                        focusManager.clearFocus()
+                        viewModel.setSelectedTab(it)
                     }
-                    1 -> "$totalInstalledCount PACKAGES INSTALLED"
-                    2 -> "${restorableApps.size} DISABLED & REMOVED"
-                    else -> ""
-                },
-                isDarkTheme = uiState.isDarkTheme,
-                onToggleTheme = {
-                    focusManager.clearFocus()
-                    viewModel.toggleTheme()
-                }
-            )
-        },
-        bottomBar = {
-            BottomNavBar(
-                selectedTab = uiState.selectedTab,
-                onTabSelected = {
-                    focusManager.clearFocus()
-                    viewModel.setSelectedTab(it)
-                }
-            )
-        }
-    ) { paddingValues ->
+                )
+            }
+        ) { paddingValues ->
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -573,6 +626,36 @@ fun MainScreen(
             )
         }
     }
+
+        val snapshot = revealSnapshot
+        if (snapshot != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = revealOrigin.x
+                val cy = revealOrigin.y
+                val maxRadius = maxOf(
+                    hypot(cx, cy),
+                    hypot(size.width - cx, cy),
+                    hypot(cx, size.height - cy),
+                    hypot(size.width - cx, size.height - cy)
+                )
+                val radius = maxRadius * revealProgress.value
+                revealPath.reset()
+                revealPath.fillType = PathFillType.EvenOdd
+                revealPath.addRect(Rect(0f, 0f, size.width, size.height))
+                revealPath.addOval(
+                    Rect(
+                        left = cx - radius,
+                        top = cy - radius,
+                        right = cx + radius,
+                        bottom = cy + radius
+                    )
+                )
+                clipPath(revealPath) {
+                    drawImage(snapshot)
+                }
+            }
+        }
+    }
 }
 
 private val GHOST_TITLE_FRACTIONS = listOf(0.56f, 0.72f, 0.48f, 0.64f, 0.52f)
@@ -625,10 +708,11 @@ private fun TopBar(
     statusEyebrow: String,
     statusDotColor: Color,
     subtitle: String,
-    isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit
+    themeMode: AppThemeMode,
+    onCycleTheme: (Offset) -> Unit
 ) {
     val colors = LocalAppColors.current
+    var buttonCenter by remember { mutableStateOf(Offset.Zero) }
 
     Column(
         modifier = Modifier
@@ -700,38 +784,46 @@ private fun TopBar(
                 }
             }
 
-            TopBarIconButton(
-                contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
-                onClick = onToggleTheme
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        buttonCenter = Offset(
+                            x = pos.x + coords.size.width / 2f,
+                            y = pos.y + coords.size.height / 2f
+                        )
+                    }
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .semantics { contentDescription = "Theme mode: ${themeMode.menuLabel}. Tap to switch." }
+                    .clickable(role = Role.Button) { onCycleTheme(buttonCenter) }
+                    .padding(horizontal = 13.dp, vertical = 10.dp)
             ) {
+                val activeIcon = when (themeMode) {
+                    AppThemeMode.AUTO -> Icons.Outlined.BrightnessAuto
+                    AppThemeMode.LIGHT -> Icons.Outlined.LightMode
+                    AppThemeMode.DARK -> Icons.Outlined.DarkMode
+                }
                 Icon(
-                    imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    imageVector = activeIcon,
                     contentDescription = null,
                     tint = colors.textPrimary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = themeMode.shortLabel,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = colors.textPrimary
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TopBarIconButton(
-    contentDescription: String,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    val colors = LocalAppColors.current
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, CircleShape)
-            .semantics { this.contentDescription = contentDescription }
-    ) {
-        content()
     }
 }
 

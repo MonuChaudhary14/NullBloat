@@ -14,6 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+enum class AppThemeMode(val shortLabel: String, val menuLabel: String) {
+    AUTO("AUTO", "Auto (System)"),
+    LIGHT("LIGHT", "Light"),
+    DARK("DARK", "Dark")
+}
+
 @Immutable
 data class AppColors(
     val bg: Color,
@@ -126,9 +132,14 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun NullBloatTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.AUTO,
     content: @Composable () -> Unit
 ) {
+    val darkTheme = when (themeMode) {
+        AppThemeMode.AUTO -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val appColors = if (darkTheme) darkAppColors() else lightAppColors()
 

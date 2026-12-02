@@ -1,6 +1,7 @@
 package dev.monu.nullbloat.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.monu.nullbloat.data.ShizukuManager
@@ -8,6 +9,7 @@ import dev.monu.nullbloat.data.SystemMonitorRepository
 import dev.monu.nullbloat.model.AppInfo
 import dev.monu.nullbloat.model.SafetyLevel
 import dev.monu.nullbloat.model.SystemHealth
+import dev.monu.nullbloat.ui.theme.AppThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +21,7 @@ import kotlinx.coroutines.launch
 data class MainUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
-    val isDarkTheme: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.AUTO,
     val shizukuConnected: Boolean = false,
     val shizukuPermissionGranted: Boolean = false,
     val systemHealth: SystemHealth = SystemHealth(),
@@ -33,10 +35,13 @@ data class MainUiState(
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = application.getSharedPreferences("nullbloat_prefs", Context.MODE_PRIVATE)
     private val repository = SystemMonitorRepository(application)
     private var refreshJob: Job? = null
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(
+        MainUiState(themeMode = loadSavedThemeMode())
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
@@ -44,8 +49,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshData()
     }
 
-    fun toggleTheme() {
-        _uiState.update { it.copy(isDarkTheme = !it.isDarkTheme) }
+    private fun loadSavedThemeMode(): AppThemeMode {
+        val saved = prefs.getString("theme_mode", AppThemeMode.AUTO.name)
+        return AppThemeMode.entries.firstOrNull { it.name == saved } ?: AppThemeMode.AUTO
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit().putString("theme_mode", mode.name).apply()
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun cycleThemeMode() {
+        val next = when (_uiState.value.themeMode) {
+            AppThemeMode.AUTO -> AppThemeMode.LIGHT
+            AppThemeMode.LIGHT -> AppThemeMode.DARK
+            AppThemeMode.DARK -> AppThemeMode.AUTO
+        }
+        setThemeMode(next)
     }
 
     fun checkShizukuStatus() {

@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
-            NullBloatTheme(darkTheme = uiState.isDarkTheme) {
+            NullBloatTheme(themeMode = uiState.themeMode) {
                 MainScreen(viewModel = viewModel)
             }
         }
